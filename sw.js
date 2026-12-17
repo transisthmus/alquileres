@@ -4,6 +4,9 @@ self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data && e.data.text() }; }
+  if (typeof d.badge === "number" && self.navigator && "setAppBadge" in self.navigator) {
+    try { d.badge > 0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge(); } catch (_) {}
+  }
   e.waitUntil(self.registration.showNotification(d.title || "Alquileres", {
     body: d.body || "",
     tag: d.tag || "alquileres",

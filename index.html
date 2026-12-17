@@ -475,6 +475,7 @@ async function saveS(){
   clearTimeout(saveTimer);
   saveTimer=setTimeout(()=>cloudSave(S),800);
   syncSnapshot();
+  updateAppBadge();
 }
 
 // ─── PIN ─────────────────────────────────────────────────────────────────────
@@ -537,6 +538,7 @@ function launchApp(){
   S.mmtoPaid=S.mmtoPaid||{};
   localSave();
   syncSnapshot();
+  updateAppBadge();
   document.getElementById("pin-screen").style.display="none";
   document.getElementById("app").style.display="flex";
   showTab("home");
@@ -921,7 +923,7 @@ function pushState(){
 }
 function renderPushCard(){
   const st=pushState();
-  const msg={on:"✅ Activados. Cada mañana a las 8:00 te aviso de quién paga hoy, de quién lleva 3 días sin pagar y del mantenimiento de cada edificio.",off:"Recibe un aviso en el iPhone el día de pago de cada inquilino (y otro si a los 3 días no se ha registrado el cobro), y el día de pago del mantenimiento de cada edificio.",denied:"Los avisos están bloqueados. Actívalos en Ajustes del iPhone → Notificaciones → Alquileres.",notinstalled:"Para recibir avisos, abre la app desde su icono en la pantalla de inicio (no desde Safari).",unsupported:"Este iPhone necesita iOS 16.4 o superior para recibir avisos."}[st];
+  const msg={on:"✅ Activados. Cada mañana a las 8:00 te aviso de quién paga hoy, de quién lleva 3 días sin pagar y del mantenimiento de cada edificio.",off:"Recibe un aviso en el iPhone (como un WhatsApp, con número en el icono) el día de pago de cada inquilino (y otro si a los 3 días no se ha registrado el cobro), y el día de pago del mantenimiento de cada edificio.",denied:"Los avisos están bloqueados. Actívalos en Ajustes del iPhone → Notificaciones → Alquileres.",notinstalled:"Para recibir avisos, abre la app desde su icono en la pantalla de inicio (no desde Safari).",unsupported:"Este iPhone necesita iOS 16.4 o superior para recibir avisos."}[st];
   return `<div class="card"><div class="card-title">🔔 Avisos de cobro</div><div style="font-size:13px;color:var(--g600);line-height:1.45;margin-bottom:10px;">${msg}</div>
   ${st==="off"?`<button class="btn-p" onclick="enablePush()">🔔 Activar avisos</button>`:""}
   ${st==="on"?`<div style="display:flex;gap:8px;"><button class="btn-s" style="background:#EFF6FF;color:#2563EB;padding:8px 14px;" onclick="testPush()">Enviar aviso de prueba</button><button class="btn-s" style="background:var(--g100);color:var(--g600);padding:8px 14px;" onclick="enablePush()">Reconectar</button></div>`:""}</div>`;
@@ -1229,6 +1231,18 @@ async function deleteUnit(uid){
   S.incidents=(S.incidents||[]).filter(i=>i.unitId!==uid);
   renderAdmin();await saveS();showPill("✓ Unidad borrada");
 }
+
+// ── Número en el icono (pendientes vencidos) ──
+function pendingCount(){
+  const y=today.getFullYear(),m=today.getMonth(),d=today.getDate();let n=0;
+  S.units.forEach(u=>{const t=curT(u);if(t&&t.rent>0&&getPayDay(t)<=d&&!isPaid(t.id,y,m))n++;});
+  S.buildings.forEach(b=>{if(bMmtoAmt(b)>0&&bMmtoDay(b)<=d&&!isMmtoPaid(b.id,y,m))n++;});
+  return n;
+}
+function updateAppBadge(){
+  try{const n=pendingCount();if(!("setAppBadge" in navigator))return;if(n>0)navigator.setAppBadge(n);else navigator.clearAppBadge();}catch(e){}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S&&S.units)updateAppBadge();});
 </script>
 </body>
 </html>
