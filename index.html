@@ -583,7 +583,7 @@ function renderHome(){
     <div class="kpi" style="border-top-color:#D97706;"><div style="font-size:18px;margin-bottom:4px;">🔧</div><div style="font-weight:800;font-size:17px;">${openInc}</div><div style="font-size:10px;color:#9CA3AF;">Incidencias</div><div style="font-size:11px;color:#D97706;font-weight:600;">abiertas</div></div>
   </div>`;
 
-  h+=`<button class="ph-btn" onclick="pickPhoto()">📷 Registrar cobro con foto</button>`;
+  h+=`<div style="display:flex;gap:8px;"><button class="ph-btn" style="flex:1.4;" onclick="pickPhoto()">📷 Cobro con foto</button><button class="ph-btn" style="flex:1;color:#1E3A8A;" onclick="monthReportPDF(today.getFullYear(),today.getMonth())">📄 Resumen PDF</button></div>`;
   const upcoming=tens.filter(t=>t.rent>0&&!isPaid(t.id,today.getFullYear(),today.getMonth())).map(t=>({t,d:getPayDay(t)-today.getDate()})).filter(x=>x.d>=0&&x.d<=7).sort((a,b)=>a.d-b.d);
   if(upcoming.length){h+=`<div class="card"><div class="card-title">📅 Cobros próximos 7 días</div>${upcoming.map(({t,d})=>{const u=getUnit(t.unitId);const b=u?getBldg(u.bldgId):null;return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--g100);"><div style="width:8px;height:8px;border-radius:50%;background:${b?b.color:"#ccc"};"></div><span style="flex:1;font-size:13px;font-weight:600;">${t.name} <span style="color:var(--g400);font-weight:500;">${b?b.name:""} ${u?u.unit:""}</span></span><span style="font-size:12px;font-weight:700;color:${d===0?"#DC2626":"#2563EB"};">${d===0?"Hoy":"en "+d+"d"}</span><span style="font-size:12px;font-weight:700;margin-left:6px;">${fmt(t.rent)}</span></div>`;}).join("")}</div>`;}
   const mPend=S.buildings.filter(b=>bMmtoAmt(b)>0&&!isMmtoPaid(b.id,today.getFullYear(),today.getMonth()));
@@ -652,7 +652,7 @@ function renderPayments(){
   document.getElementById("p-cobrado").textContent="$"+paid.toLocaleString();
   document.getElementById("p-pend").textContent="$"+(total-paid).toLocaleString();
   document.getElementById("p-neto").textContent=fmt(neto);
-  let h=`<button class="ph-btn" onclick="pickPhoto()">📷 Registrar cobro con foto</button>`+barEl(pct,"linear-gradient(90deg,#059669,#34D399)")+"<div style='margin-bottom:14px;'></div>";
+  let h=`<div style="display:flex;gap:8px;"><button class="ph-btn" style="flex:1.4;" onclick="pickPhoto()">📷 Cobro con foto</button><button class="ph-btn" style="flex:1;color:#1E3A8A;" onclick="monthReportPDF(viewYear,viewMonth)">📄 Resumen PDF</button></div>`+barEl(pct,"linear-gradient(90deg,#059669,#34D399)")+"<div style='margin-bottom:14px;'></div>";
   h+=`<div class="card"><div class="card-title">Resumen ${MF[viewMonth]}</div>
     <div class="fin-row"><span style="font-size:13px;color:var(--g600);">Renta total</span><span style="font-size:14px;font-weight:700;">${fmt(total)}</span></div>
     <div class="fin-row"><span style="font-size:13px;color:var(--g600);">− Mantenimiento</span><span style="font-size:14px;font-weight:700;color:#DC2626;">− ${fmt(totalMmto)}</span></div>
@@ -1050,11 +1050,16 @@ async function savePhotoPay(){
   const[y,m]=mv.split("-").map(Number);const k=payKey(tid,y,m-1);
   const btn=document.getElementById("ph-save");btn.disabled=true;btn.textContent="Guardando…";
   let f=null;
-  try{
-    const rk=k+"-"+Math.random().toString(36).slice(2,8);
-    const r=await fetch(API+"/api/receipt",{method:"POST",headers:{"Content-Type":"application/json","x-app-key":APP_KEY},body:JSON.stringify({key:rk,image:phData&&phData.jpeg})});
-    if(r.ok)f=rk;
-  }catch(e){}
+  if(phData&&phData.jpeg&&await backendV2()){
+    try{
+      const t0=getTenant(tid);const u0=t0?getUnit(t0.unitId):null;const b0=u0?getBldg(u0.bldgId):null;
+      const clean=x=>String(x||"").replace(/[^\w ÁÉÍÓÚÑáéíóúñü-]/g,"").trim();
+      const rk=`${y}-${String(m).padStart(2,"0")} ${clean(t0?t0.name:"")} ${Math.random().toString(36).slice(2,6)}`.replace(/\s+/g," ");
+      const folder=`${clean(b0?b0.name:"")} ${clean(u0?u0.unit:"")} - ${clean(t0?t0.name:"")}`.trim();
+      await fetch(GS_URL,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({type:"receipt",key:rk,folder,image:phData.jpeg}),mode:"no-cors"});
+      f=rk;
+    }catch(e){}
+  }
   S.payments[k]=true;
   S.payDetails=S.payDetails||{};
   S.payDetails[k]={a:Number(document.getElementById("ph-amount").value)||null,d:document.getElementById("ph-date").value||null,r:(document.getElementById("ph-ref").value||"").slice(0,24)||null,f};
@@ -1074,11 +1079,21 @@ function showReceipt(k){
   const tid=k.replace(/-\d{4}-\d{2}$/,"");const t=getTenant(tid);
   const ym=k.slice(tid.length+1);const[y,m]=ym.split("-").map(Number);
   document.getElementById("rc-ttl").textContent=(t?t.name:"Comprobante")+" · "+MF[m-1]+" "+y;
-  document.getElementById("rc-body").innerHTML=`${p.f?`<img class="rc-img" style="max-height:60vh;" src="${API}/api/receipt?k=${encodeURIComponent(p.f)}">`:`<div class="empty" style="padding:20px 0;">Sin foto guardada</div>`}
+  document.getElementById("rc-body").innerHTML=`<div id="rc-link" style="margin-bottom:12px;">${p.f?`<div style="font-size:13px;color:var(--g600);padding:10px 0;">Buscando la foto en tu Google Drive…</div>`:`<div class="empty" style="padding:14px 0;">Sin foto guardada</div>`}</div>
     <div class="info-row"><span style="font-size:13px;color:#6B7280;">Importe</span><span style="font-size:13px;font-weight:600;">${p.a?fmt(p.a):"—"}</span></div>
     <div class="info-row"><span style="font-size:13px;color:#6B7280;">Fecha</span><span style="font-size:13px;font-weight:600;">${p.d?fmtDate(p.d+"T12:00"):"—"}</span></div>
     <div class="info-row" style="border:none;"><span style="font-size:13px;color:#6B7280;">Referencia</span><span style="font-size:13px;font-weight:600;">${p.r||"—"}</span></div>`;
   openModal("m-receipt");
+  if(p.f)findReceipt(p.f).then(url=>{const el=document.getElementById("rc-link");if(!el)return;
+    el.innerHTML=url?`<a href="${url}" target="_blank" rel="noopener" class="btn-p" style="display:block;text-align:center;text-decoration:none;">📄 Abrir comprobante en Google Drive</a>`:`<div style="font-size:13px;color:#DC2626;padding:10px 0;">No encuentro la foto en Drive (puede tardar unos segundos en aparecer tras guardarla).</div>`;});
+}
+function findReceipt(key){
+  return new Promise(resolve=>{
+    const cb="rc_"+Date.now();const sc=document.createElement("script");let done=false;
+    const fin=v=>{if(done)return;done=true;delete window[cb];sc.remove();resolve(v);};
+    window[cb]=d=>fin(d&&d.ok&&d.url?d.url:null);sc.onerror=()=>fin(null);setTimeout(()=>fin(null),10000);
+    sc.src=GS_URL+"?action=receipt&k="+encodeURIComponent(key)+"&callback="+cb;document.head.appendChild(sc);
+  });
 }
 
 async function exportBackup(){
@@ -1109,6 +1124,97 @@ function renderSyncCard(){
   else if(last){msg="✅ Última copia confirmada en Google Sheets: "+ago(last)+".";col="#059669";}
   else{msg="⏳ Aún no se ha confirmado ninguna copia en Google Sheets.";col="#D97706";}
   return `<div class="card"><div class="card-title">☁️ Copia en Google Sheets</div><div style="font-size:13px;font-weight:600;color:${col};line-height:1.45;margin-bottom:10px;">${msg}</div><button class="btn-s" style="background:#EFF6FF;color:#2563EB;padding:8px 14px;" onclick="cloudSave(S);showPill('Comprobando…')">Guardar y comprobar ahora</button></div>`;
+}
+
+// ── Resumen mensual en PDF ──
+let pdfLibP=null;
+function loadScript(src){return new Promise((res,rej)=>{const sc=document.createElement("script");sc.src=src;sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});}
+function loadPdfLib(){
+  if(window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API.autoTable)return Promise.resolve();
+  if(!pdfLibP)pdfLibP=loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js").then(()=>loadScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js")).catch(e=>{pdfLibP=null;throw e;});
+  return pdfLibP;
+}
+const money=n=>"$"+Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+function hexRgb(h){const x=String(h||"#2563EB").replace("#","");return [parseInt(x.slice(0,2),16),parseInt(x.slice(2,4),16),parseInt(x.slice(4,6),16)];}
+async function monthReportPDF(y,m){
+  showPill("Generando resumen…");
+  try{await loadPdfLib();}catch(e){showPill("⚠️ Sin conexión para generar el PDF","error");return;}
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:"pt",format:"a4"});
+  const W=doc.internal.pageSize.getWidth();const M=40;
+  const isCur=y===today.getFullYear()&&m===today.getMonth();
+  // Datos
+  const rows=[];let tRent=0,tPaid=0,tMmto=0;
+  const byB=S.buildings.map(b=>{
+    const us=S.units.filter(u=>u.bldgId===b.id);
+    const items=us.map(u=>{const t=curT(u);const rent=t?t.rent:0,mm=t?t.mmto:0;const paid=t?isPaid(t.id,y,m):false;const det=t&&S.payDetails?S.payDetails[payKey(t.id,y,m)]:null;
+      return {u,t,rent,mm,paid,det};});
+    const r=items.reduce((s,i)=>s+i.rent,0),pd=items.filter(i=>i.paid).reduce((s,i)=>s+i.rent,0),mm=items.reduce((s,i)=>s+i.mm,0);
+    tRent+=r;tPaid+=pd;tMmto+=mm;return {b,items,r,pd,mm};
+  }).filter(x=>x.items.length);
+  const tAdmin=Math.round(tRent*ADMIN*100)/100,tNeto=tRent-tMmto-tAdmin;
+  const cAdmin=Math.round(tPaid*ADMIN*100)/100;const mPaidTot=S.buildings.filter(b=>isMmtoPaid(b.id,y,m)).reduce((s,b)=>s+bMmtoAmt(b),0);const cNeto=tPaid-cAdmin-mPaidTot;
+  // Cabecera
+  doc.setFillColor(30,58,138);doc.rect(0,0,W,78,"F");
+  doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(20);
+  doc.text("Resumen de alquileres - "+MF[m]+" "+y,M,38);
+  doc.setFont("helvetica","normal");doc.setFontSize(10);
+  doc.text("Generado el "+new Date().toLocaleDateString("es-ES",{day:"2-digit",month:"long",year:"numeric"})+" a las "+new Date().toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})+(isCur?" (mes en curso)":""),M,58);
+  // KPIs
+  const k=[["Renta total",money(tRent)],["Cobrado",money(tPaid)],["Pendiente",money(tRent-tPaid)],["Mantenimiento","- "+money(tMmto)],["Administración 10%","- "+money(tAdmin)],["Neto Victor",money(tNeto)]];
+  const bw=(W-2*M-5*8)/6;let x=M;const yk=96;
+  k.forEach(([l,v],i)=>{doc.setFillColor(i===5?37:243,i===5?99:244,i===5?235:246);doc.roundedRect(x,yk,bw,48,6,6,"F");doc.setTextColor(i===5?255:107,i===5?255:114,i===5?255:128);doc.setFontSize(7.5);doc.text(l,x+7,yk+16);doc.setTextColor(i===5?255:17,i===5?255:24,i===5?255:39);doc.setFont("helvetica","bold");doc.setFontSize(10.5);doc.text(v,x+7,yk+36);doc.setFont("helvetica","normal");x+=bw+8;});
+  doc.setTextColor(75,85,99);doc.setFontSize(9);
+  doc.text("Caja a hoy: cobrado "+money(tPaid)+" - administración "+money(cAdmin)+" - mantenimiento pagado "+money(mPaidTot)+" = "+money(cNeto)+"   ·   Cobrado "+(tRent?Math.round(tPaid/tRent*100):0)+"% de la renta",M,yk+66);
+  // Tabla por inquilino
+  const body=[];
+  byB.forEach(({b,items,r,pd,mm})=>{
+    body.push([{content:b.name,colSpan:7,styles:{fillColor:hexRgb(b.color),textColor:255,fontStyle:"bold"}}]);
+    items.forEach(({u,t,rent,mm:m2,paid,det})=>{
+      const st=!t?"Vacía":rent<=0?"-":paid?("Pagado"+(det&&det.d?" "+det.d.slice(8,10)+"/"+det.d.slice(5,7):"")):"PENDIENTE";
+      body.push([u.unit,t?t.name:"(vacía)",t&&rent>0?"Día "+getPayDay(t):"-",money(rent),{content:st,styles:{textColor:st==="PENDIENTE"?[220,38,38]:st.startsWith("Pagado")?[5,150,105]:[107,114,128],fontStyle:st==="PENDIENTE"?"bold":"normal"}},money(m2),money(rent-m2-Math.round(rent*ADMIN*100)/100)]);
+    });
+    const a=Math.round(r*ADMIN*100)/100;
+    body.push([{content:"Subtotal "+b.name+" · cobrado "+money(pd)+" de "+money(r),colSpan:3,styles:{fontStyle:"bold"}},{content:money(r),styles:{fontStyle:"bold"}},{content:money(r-pd)+" pend.",styles:{fontStyle:"bold",textColor:r-pd>0?[220,38,38]:[5,150,105]}},{content:money(mm),styles:{fontStyle:"bold"}},{content:money(r-mm-a),styles:{fontStyle:"bold"}}]);
+  });
+  doc.autoTable({startY:yk+80,head:[["Unidad","Inquilino","Paga","Renta","Estado","Mmto","Neto"]],body,theme:"grid",margin:{left:M,right:M},
+    styles:{font:"helvetica",fontSize:8,cellPadding:3.2,lineColor:[229,231,235],lineWidth:0.5},headStyles:{fillColor:[17,24,39],textColor:255},
+    columnStyles:{0:{cellWidth:44},2:{cellWidth:42},3:{halign:"right",cellWidth:62},4:{cellWidth:78},5:{halign:"right",cellWidth:58},6:{halign:"right",cellWidth:66}}});
+  let yy=doc.lastAutoTable.finalY+18;
+  // Mantenimiento por edificio
+  const mb=S.buildings.filter(b=>bMmtoAmt(b)>0).map(b=>[b.name,"Día "+bMmtoDay(b),money(bMmtoAmt(b)),isMmtoPaid(b.id,y,m)?"Pagado":"PENDIENTE"]);
+  if(mb.length){doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(17,24,39);doc.text("Mantenimiento por edificio",M,yy);
+    doc.autoTable({startY:yy+6,head:[["Edificio","Vence","Importe","Estado"]],body:mb,theme:"striped",margin:{left:M,right:M},styles:{fontSize:8,cellPadding:3.2},headStyles:{fillColor:[220,38,38]},columnStyles:{2:{halign:"right"}},
+      didParseCell:d=>{if(d.section==="body"&&d.column.index===3){d.cell.styles.textColor=d.cell.raw==="PENDIENTE"?[220,38,38]:[5,150,105];d.cell.styles.fontStyle="bold";}}});
+    yy=doc.lastAutoTable.finalY+18;}
+  // Incidencias abiertas
+  const inc=S.incidents.filter(i=>i.status!=="resolved");
+  if(inc.length){doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(17,24,39);doc.text("Incidencias abiertas ("+inc.length+")",M,yy);
+    const pr={high:"Alta",medium:"Media",low:"Baja"};
+    doc.autoTable({startY:yy+6,head:[["Unidad","Incidencia","Prioridad","Desde"]],body:inc.map(i=>{const t=getTenant(i.tenantId);const u=t?getUnit(t.unitId):(i.unitId?getUnit(i.unitId):null);const b=u?getBldg(u.bldgId):null;return [(b?b.name+" ":"")+(u?u.unit:""),i.title||"",pr[i.priority]||i.priority||"",fmtDate(i.createdAt)];}),theme:"striped",margin:{left:M,right:M},styles:{fontSize:8,cellPadding:3.2},headStyles:{fillColor:[217,119,6]}});
+    yy=doc.lastAutoTable.finalY+18;}
+  // Contratos por vencer
+  const exp=S.units.map(u=>curT(u)).filter(Boolean).map(t=>({t,d:daysUntil(t.expiry)})).filter(x=>x.d<=90).sort((a,b)=>a.d-b.d);
+  if(exp.length){doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(17,24,39);doc.text("Contratos vencidos o por vencer (90 días)",M,yy);
+    doc.autoTable({startY:yy+6,head:[["Inquilino","Unidad","Vencimiento","Situación"]],body:exp.map(({t,d})=>{const u=getUnit(t.unitId);const b=u?getBldg(u.bldgId):null;return [t.name,(b?b.name+" ":"")+(u?u.unit:""),fmtDate(t.expiry),d<0?"Vencido hace "+(-d)+" días":"Vence en "+d+" días"];}),theme:"striped",margin:{left:M,right:M},styles:{fontSize:8,cellPadding:3.2},headStyles:{fillColor:[124,58,237]}});}
+  // Pie
+  const pages=doc.internal.getNumberOfPages();
+  for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(156,163,175);doc.text("Alquileres Victor · Página "+i+" de "+pages,M,doc.internal.pageSize.getHeight()-20);}
+  const name="Resumen_alquileres_"+y+"-"+String(m+1).padStart(2,"0")+".pdf";
+  const file=new File([doc.output("blob")],name,{type:"application/pdf"});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return;}}catch(e){if(e&&e.name==="AbortError")return;}
+  const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  showPill("✓ Resumen generado");
+}
+
+// El guardado de fotos en Drive solo se activa si el script de Google es la versión nueva
+async function backendV2(){
+  if(localStorage.getItem("vic_gs_v")==="2")return true;
+  const ok=await new Promise(resolve=>{const cb="pv_"+Date.now();const sc=document.createElement("script");let done=false;
+    const fin=v=>{if(done)return;done=true;delete window[cb];sc.remove();resolve(v);};
+    window[cb]=d=>fin(!!(d&&d.v>=2));sc.onerror=()=>fin(false);setTimeout(()=>fin(false),8000);
+    sc.src=GS_URL+"?action=ping&callback="+cb;document.head.appendChild(sc);});
+  if(ok)localStorage.setItem("vic_gs_v","2");
+  return ok;
 }
 </script>
 </body>
