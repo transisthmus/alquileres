@@ -725,6 +725,7 @@ function renderAdmin(){
           <div style="font-size:12px;color:var(--g600);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${t?t.name:"— Vacía"}</div>
           ${t?`<div style="font-size:11px;color:var(--blue2);margin-top:1px;">${fmt(t.rent)}/mes</div>`:""}
         </div>
+        ${!t?`<button onclick="event.stopPropagation();deleteUnit('${u.id}')" title="Borrar unidad" style="background:#FEE2E2;border:none;border-radius:10px;width:34px;height:34px;font-size:16px;cursor:pointer;margin-right:4px;">🗑</button>`:""}
         <span style="font-size:18px;color:var(--g400);">›</span>
       </div>`;
     });
@@ -1215,6 +1216,18 @@ async function backendV2(){
     sc.src=GS_URL+"?action=ping&callback="+cb;document.head.appendChild(sc);});
   if(ok)localStorage.setItem("vic_gs_v","2");
   return ok;
+}
+
+async function deleteUnit(uid){
+  const u=getUnit(uid);if(!u)return;
+  if(curT(u)){showPill("Primero deja la unidad vacía","error");return;}
+  const hist=(S.history||[]).filter(h=>h.unitId===uid).length;
+  const b=getBldg(u.bldgId);
+  if(!confirm(`¿Borrar la unidad "${u.unit}" de ${b?b.name:""}?`+(hist?`\n\nTiene ${hist} inquilino(s) anteriores en su historial, que también se borrarán.`:"")+"\n\nNo se puede deshacer."))return;
+  S.units=S.units.filter(x=>x.id!==uid);
+  S.history=(S.history||[]).filter(h=>h.unitId!==uid);
+  S.incidents=(S.incidents||[]).filter(i=>i.unitId!==uid);
+  renderAdmin();await saveS();showPill("✓ Unidad borrada");
 }
 </script>
 </body>
